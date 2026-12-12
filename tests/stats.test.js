@@ -236,3 +236,15 @@ test('表示の書式', () => {
   assert.ok(!inQuarterRange(3, 'H1'));
   assert.ok(inQuarterRange(6, 'OT'));
 });
+
+test('タイムアウトの数：前半2・後半3・延長は各1（いまのクォーターの区切りで数える）', async () => {
+  const { timeoutStatus } = await import('../js/stats.js');
+  const t = (team, quarter) => ({ type: 'timeout', team, quarter });
+  const events = [t('us', 1), t('opp', 2), t('us', 2), t('us', 3), t('opp', 5), t('us', 6)];
+  assert.deepEqual(timeoutStatus(events, 1), { label: '前半', limit: 2, used: { us: 2, opp: 1 } });
+  assert.deepEqual(timeoutStatus(events, 2), { label: '前半', limit: 2, used: { us: 2, opp: 1 } });
+  assert.deepEqual(timeoutStatus(events, 4), { label: '後半', limit: 3, used: { us: 1, opp: 0 } });
+  assert.deepEqual(timeoutStatus(events, 5), { label: '延長', limit: 1, used: { us: 0, opp: 1 } });
+  assert.deepEqual(timeoutStatus(events, 6), { label: '延長', limit: 1, used: { us: 1, opp: 0 } });
+  assert.deepEqual(timeoutStatus([], 1), { label: '前半', limit: 2, used: { us: 0, opp: 0 } });
+});

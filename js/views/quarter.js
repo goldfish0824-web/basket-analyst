@@ -80,6 +80,9 @@ export async function renderQuarter(root, params, app) {
   const statusEl = h('p', { class: 'ai-status', 'aria-live': 'polite' });
   const resultEl = h('div', { class: 'ai-result' });
   const historyEl = h('div', { class: 'ai-history' });
+  // 特筆データの候補の一覧（上の大きな3つ以外。drawCandidates で描く）
+  const candidateList = h('section', { class: 'cand-list' });
+  const sigOf = (c) => (c ? [c.category, c.subject, c.situation, c.scope].join('|') : '');
   const runBtn = h('button', { class: 'btn primary big ai-run', type: 'button', onclick: run, disabled: candidates.length === 0 }, icon('sparkle'), h('span', { class: 'ai-run-label' }, 'AI特筆データ'));
 
   function savedForQuarter() {
@@ -87,6 +90,7 @@ export async function renderQuarter(root, params, app) {
   }
 
   function drawResult(record) {
+    drawCandidates(record);
     if (!record) {
       replace(resultEl, candidates.length
         ? h('p', { class: 'muted' }, isConfigured(app.settings)
@@ -133,7 +137,7 @@ export async function renderQuarter(root, params, app) {
   }, questionInput, askBtn);
   const adviceCard = h('section', { class: 'card q-advice' },
     h('div', { class: 'card-head' }, h('h2', null, '対処の例（AIに聞く）')),
-    h('p', { class: 'advice-note' }, 'AIが出す「対処の例」です。決めるのはコーチです。特筆データの各行や、候補の一覧（すべての候補）の「対処の例を聞く」か、下の欄から聞けます。'),
+    h('p', { class: 'advice-note' }, 'AIが出す「対処の例」です。決めるのはコーチです。上の3つや「そのほかの特筆データ」の各行の「対処の例を聞く」か、下の欄から聞けます。'),
     askForm,
     adviceStatus,
     adviceList);
@@ -260,18 +264,31 @@ export async function renderQuarter(root, params, app) {
   drawHistory();
   drawAdvice();
 
-  // 候補はすべて「対処の例を聞く」ができる（AI が選んだ3つ以外も）
-  const candidateList = h('details', { class: 'cand-list' },
-    h('summary', null, `候補 ${candidates.length}件（端末で計算した数字。AIはこの中から選びます。各行から対処の例を聞けます）`),
-    h('ol', null, candidates.map((c) => h('li', { class: 'cand-row' },
-      // ボタンは右に寄せる（先に置いて回り込ませる）
-      h('button', {
-        class: 'btn small cand-ask', type: 'button', 'aria-label': `対処の例を聞く：${localLine(c)}`,
-        onclick: () => ask({ item: { candidateId: c.id, line: localLine(c), candidate: c, fromCandidate: true } }),
-      }, icon('sparkle'), '対処の例を聞く'),
-      h('div', { class: 'cand-text' },
-        h('span', { class: 'cand-line' }, localLine(c)),
-        h('span', { class: 'cand-meta' }, `${evidenceText(c, names)}　${CATEGORY_LABEL[c.category]}　点数 ${c.localScore.toFixed(2)}`))))));
+  // 特筆データの候補は、すべて見えるように並べる（上の大きな3つ以外も）。どの行からも「対処の例を聞く」ができる
+  function drawCandidates(record) {
+    const shown = new Set((record ? record.items : []).map((it) => sigOf(it.candidate)));
+    const rest = candidates.filter((c) => !shown.has(sigOf(c)));
+    if (!candidates.length) {
+      replace(candidateList);
+      return;
+    }
+    replace(candidateList,
+      h('h3', { class: 'cand-title' }, record ? `そのほかの特筆データ（${rest.length}件）` : `特筆データの候補（${rest.length}件）`),
+      h('p', { class: 'field-note' }, record
+        ? '上の3つのほかに、端末で計算した数字です。大事そうな順に並べています。各行から対処の例を聞けます。'
+        : '端末で計算した数字です。大事そうな順に並べています。「AI特筆データ」を押すと、この中から3つを選んで大きく出します。'),
+      rest.length
+        ? h('ol', null, rest.map((c) => h('li', { class: 'cand-row' },
+          // ボタンは右に寄せる（先に置いて回り込ませる）
+          h('button', {
+            class: 'btn small cand-ask', type: 'button', 'aria-label': `対処の例を聞く：${localLine(c)}`,
+            onclick: () => ask({ item: { candidateId: c.id, line: localLine(c), candidate: c, fromCandidate: true } }),
+          }, icon('sparkle'), '対処の例を聞く'),
+          h('div', { class: 'cand-text' },
+            h('span', { class: 'cand-line' }, localLine(c)),
+            h('span', { class: 'cand-meta' }, `${evidenceText(c, names)}　${CATEGORY_LABEL[c.category]}`)))))
+        : h('p', { class: 'muted' }, 'ほかにはありません。'));
+  }
 
   root.append(
     h('header', { class: 'page-head' },

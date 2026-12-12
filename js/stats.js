@@ -266,3 +266,19 @@ export function maText(made, att) {
 export function decimalText(v, digits = 1) {
   return v == null || !Number.isFinite(v) ? '—' : v.toFixed(digits);
 }
+
+/**
+ * タイムアウトの数と上限（FIBA：前半2回・後半3回・延長は各1回）。
+ * quarter：いまのクォーター（クォーターの間は次のクォーターを渡す）
+ * 戻り値 { label: '前半'|'後半'|'延長', limit, used: { us, opp } }
+ */
+export function timeoutStatus(events, quarter) {
+  const q = Number(quarter) || 1;
+  const period = q <= 2 ? 'h1' : q <= REGULAR_QUARTERS ? 'h2' : 'ot';
+  const inPeriod = (x) => (period === 'h1' ? x <= 2 : period === 'h2' ? x === 3 || x === 4 : x === q);
+  const used = { us: 0, opp: 0 };
+  for (const e of events) {
+    if (e.type === 'timeout' && e.quarter && inPeriod(e.quarter) && (e.team === 'us' || e.team === 'opp')) used[e.team] += 1;
+  }
+  return { label: period === 'h1' ? '前半' : period === 'h2' ? '後半' : '延長', limit: period === 'h1' ? 2 : period === 'h2' ? 3 : 1, used };
+}

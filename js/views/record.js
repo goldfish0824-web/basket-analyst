@@ -10,14 +10,14 @@ import {
   TEAM_LABEL, SHOT_TAGS, TO_TAGS, REGULAR_QUARTERS, defenseSide,
 } from '../model.js';
 import { ZONE_LABELS, zoneOf } from '../court.js';
-import { scoreOf, teamFouls, playerFouls } from '../stats.js';
+import { scoreOf, teamFouls, playerFouls, timeoutStatus } from '../stats.js';
 import { initialInput, step, hintFor, ACTIONS, US_ONLY } from '../input.js';
 import { createCourt, drawShots, drawPending } from '../court-svg.js';
 import {
   quarterSeconds, newClock, isRunning, remainingAt, startClock, stopClock, setRemaining, adjustClock, settleClock,
   clockForEvent, formatClock, clockRuleOf, normalizeClockRule, shouldAutoStop, isOfficialTime, enteredLastMinutes, clockRuleText, CLOCK_MODES,
 } from '../clock.js';
-import { onCourt, benchOf, swapPlan, addToRoster, defaultStarters, COURT_SIZE } from '../lineup.js';
+import { onCourt, benchOf, swapPlan, addToRoster, lateFirstLineup, COURT_SIZE } from '../lineup.js';
 
 const PLAY_BUTTONS = [
   'ft_made', 'ft_miss', 'oreb', 'dreb',
@@ -167,6 +167,8 @@ export async function renderRecord(root, params, app) {
     const qs = quarterState(events);
     const score = scoreOf(events);
     const tf = teamFouls(events, qs.quarter);
+    // タイムアウト：いまの区切り（前半・後半・延長）で何回取ったか。クォーターの間は次のクォーターの区切り
+    const tos = timeoutStatus(events, qs.phase === 'break' ? qs.next : qs.quarter);
     const c = clock();
     const hasClock = qs.phase !== 'pre' && c && c.quarter === qs.quarter;
     const running = isRunning(c);
@@ -213,10 +215,15 @@ export async function renderRecord(root, params, app) {
         h('span', { class: 'sb-sep' }, '−'),
         h('span', { class: 'sb-num opp' }, score.opp),
         h('span', { class: 'sb-name opp' }, game.opponent || '相手')),
-      h('div', { class: 'tf' },
-        h('span', { class: 'tf-label' }, 'チームファウル'),
-        h('span', { class: ['tf-val', tf.us >= 5 && 'over', tf.us === 4 && 'four'] }, `自 ${tf.us}`),
-        h('span', { class: ['tf-val', tf.opp >= 5 && 'over', tf.opp === 4 && 'four'] }, `相手 ${tf.opp}`)),
+      h('div', { class: 'tf', 'aria-label': `チームファウル 自チーム${tf.us} 相手${tf.opp}。タイムアウト（${tos.label}）自チーム${tos.used.us}/${tos.limit} 相手${tos.used.opp}/${tos.limit}` },
+        h('span', { class: 'tf-corner' }),
+        h('span', { class: 'tf-col' }, '自'),
+        h('span', { class: 'tf-col' }, '相手'),
+        h('span', { class: 'tf-label' }, 'ファウル'),
+        h('span', { class: ['tf-val', tf.us >= 5 && 'over', tf.us === 4 && 'four'] }, String(tf.us)),
+        h('span', { class: ['tf-val', tf.opp >= 5 && 'over', tf.opp === 4 && 'four'] }, String(tf.opp)),
+        h('span', { class: 'tf-label' }, h('span', null, 'タイムアウト'), h('small', null, tos.label)),
+        ['us', 'opp'].map((t) => h('span', { class: ['tf-val to', tos.used[t] >= tos.limit && 'used-up'] }, `${tos.used[t]}/${tos.limit}`))),
       dfButton('us'),
       dfButton('opp'),
       h('button', { class: 'btn undo-btn', type: 'button', onclick: undo, disabled: events.length === 0 }, icon('undo'), '取り消し'),
@@ -864,15 +871,23 @@ export async function renderRecord(root, params, app) {
   function starterPicker(team) {
     const need = needOnCourt(team);
     const list = teamList(team);
-    if (!starters[team]) starters[team] = team === 'us' ? defaultStarters(game.roster) : [];
-    const picked = starters[team];
-    const status = picked.length === need
-      ? `先発：${picked.map((n) => `#${n}`).join('・')}`
-      : team === 'us'
-        ? `先発を ${need} 人選んでください（いま ${picked.length} 人）。選ばずに始めると出場時間は記録しません`
-        : `分かれば ${need} 人選んでください（いま ${picked.length} 人）。あとから「交代」でも選べます`;
+    // 自チームの先発は、毎回選んでから開始する（はじめは誰も選ばない）
+    if (!starters[team]) starters[team] = [];
+    const picked = starters[team].filter((n) => list.some((p) => p.number === n));
+    starters[team] = picked;
+    const pre = quarterState(events).phase === 'pre';
+    const status = team === 'us' && need === 0
+      ? '名簿に選手がいません。「＋選手」で入れてください'
+      : picked.length === need
+        ? `${pre ? '先発' : 'コートの5人'}：${picked.map((n) => `#${n}`).join('・')}`
+        : team === 'us'
+          ? `${need} 人選んでください（いま ${picked.length} 人）。選ぶと開始できます`
+          : `分かれば ${need} 人選んでください（いま ${picked.length} 人）。あとから「交代」でも選べます`;
+    const title = team === 'us'
+      ? pre ? '自チームの先発（選ぶと開始できます）' : `自チームのコートの5人（${quarterLabel(quarterState(events).next)}の最初）`
+      : `相手の先発${game.opponent ? `（${game.opponent}）` : ''}`;
     return h('div', { class: ['starter-pick', team] },
-      h('p', { class: 'starter-title' }, team === 'us' ? '自チームの先発' : `相手の先発${game.opponent ? `（${game.opponent}）` : ''}`),
+      h('p', { class: 'starter-title' }, title),
       h('div', { class: ['starter-grid', team] },
         list.map((p) => {
           const n = p.number;
@@ -895,8 +910,15 @@ export async function renderRecord(root, params, app) {
               },
             }),
           }, h('span', { class: 'pl-tool' }, '＋番号'))
-          : null),
-      h('p', { class: ['starter-status', picked.length !== need && team === 'us' && 'warn-text'] }, status));
+          : h('button', { class: 'btn sub-choice us add', type: 'button', onclick: addOurPlayer }, h('span', { class: 'pl-tool' }, '＋選手'))),
+      h('p', { class: ['starter-status', (picked.length !== need || need === 0) && team === 'us' && 'warn-text'] }, status));
+  }
+
+  /** 自チームのコートの5人が、記録してあるか選んであるか */
+  function usReady() {
+    if (courtOf('us')) return true;
+    const need = needOnCourt('us');
+    return need > 0 && (starters.us || []).length === need;
   }
 
   function renderOverlay() {
@@ -910,7 +932,9 @@ export async function renderRecord(root, params, app) {
     overlay.classList.add('show');
     const score = scoreOf(events);
     const isEndOfRegulation = qs.phase === 'break' && qs.quarter >= REGULAR_QUARTERS;
-    const pickUs = qs.phase === 'pre' && !courtOf('us') && game.roster.length > 0;
+    // 自チームのコートの5人が決まっていなければ（試合開始前・記録し忘れたクォーターの間）、選ぶまで開始できない
+    const pickUs = !courtOf('us');
+    const ready = usReady();
     const pickOpp = qs.phase === 'pre' && !courtOf('opp');
     const len = formatClock(quarterSeconds(qs.next, clockOpts()));
     const subButton = (team) => h('button', { class: ['btn', `sub-open ${team}`], type: 'button', onclick: () => openSubModal(team) },
@@ -931,10 +955,11 @@ export async function renderRecord(root, params, app) {
           ? `「自DF」「相手DF」を確かめて、試合が始まったら開始（時計 ${len} から）。`
           : `「自DF」「相手DF」を確かめて、試合が始まったら開始をタップ（時計 ${len} から動きます）。`)
         : h('p', { class: 'muted' }, `下のログをタップすると記録を修正できます。記録し忘れがあれば、上の「取り消し」でクォーター終了を取り消して記録できます。開始をタップすると時計が ${len} から動きます。`),
-      h('button', { class: 'btn primary huge', type: 'button', onclick: () => startQuarter(qs.next) }, `${quarterLabel(qs.next)} 開始`),
+      h('button', { class: 'btn primary huge', type: 'button', disabled: !ready, onclick: () => startQuarter(qs.next) },
+        ready ? `${quarterLabel(qs.next)} 開始` : qs.phase === 'pre' ? '先発を選ぶと開始できます' : 'コートの5人を選ぶと開始できます'),
       isEndOfRegulation ? h('p', { class: 'muted' }, '延長がない場合は、ここで記録は終わりです。') : null,
       h('div', { class: 'row center' },
-        qs.phase === 'break' && game.roster.length ? subButton('us') : null,
+        qs.phase === 'break' && courtOf('us') ? subButton('us') : null,
         qs.phase === 'break' ? subButton('opp') : null,
         qs.phase === 'break' ? h('a', { class: 'btn', href: summaryHref(qs.quarter) }, `${quarterLabel(qs.quarter)}のまとめ${aiLabel()}`) : null,
         qs.phase === 'break' ? h('a', { class: 'btn', href: `#/game/${game.id}/summary` }, '集計を見る') : null,
@@ -954,14 +979,17 @@ export async function renderRecord(root, params, app) {
   // ---- 操作 ----
   function startQuarter(q) {
     const qs = quarterState(events);
-    if (qs.phase === 'pre') {
-      // 先発（選んだ人数がそろっているチームだけ）
-      for (const team of ['us', 'opp']) {
-        const picked = starters[team];
-        if (!courtOf(team) && picked && picked.length > 0 && picked.length === needOnCourt(team)) {
-          addEvent({ type: 'lineup', team, players: picked, quarter: q });
-        }
-      }
+    // 自チームのコートの5人を選ばないと開始しない（出場時間を試合の最初から数えるため）
+    if (!usReady()) {
+      toast(qs.phase === 'pre' ? '自チームの先発を選んでから開始してください' : '自チームのコートの5人を選んでから開始してください', { kind: 'error', ms: 3500 });
+      renderOverlay();
+      return;
+    }
+    if (!courtOf('us')) addEvent({ type: 'lineup', team: 'us', players: starters.us, quarter: q });
+    // 相手の先発は、試合開始前に選んであれば
+    const oppPicked = starters.opp;
+    if (qs.phase === 'pre' && !courtOf('opp') && oppPicked && oppPicked.length === needOnCourt('opp')) {
+      addEvent({ type: 'lineup', team: 'opp', players: oppPicked, quarter: q });
     }
     input = initialInput();
     // 時計をクォーターの長さに戻して動かす（試合が始まった瞬間に開始を押す）
@@ -1073,8 +1101,25 @@ export async function renderRecord(root, params, app) {
     });
   }
 
+  /** 出場時間を直す：途中から記録した最初の出場メンバーを、1Q の開始の直前に移す */
+  async function fixLateLineup(team) {
+    const late = lateFirstLineup(events, team);
+    if (!late) return;
+    const ok = await confirmDialog(
+      `${TEAM_TITLE(team)}の出場メンバーを${quarterLabel(late.fromQuarter)}から記録しているので、それより前の出場時間が入っていません。`
+      + `${quarterLabel(late.fromQuarter)}の最初の5人（${(late.lineup.players || []).map((n) => `#${n}`).join('・')}）が1Qの最初から出ていたとして数え直します。`
+      + 'それまでの交代は記録されていないので、出場時間は目安になります。',
+      { ok: '数え直す', title: '出場時間を直す' },
+    );
+    if (!ok) return;
+    patchEvent(late.lineup.id, late.patch);
+    toast(`${TEAM_TITLE(team)}の出場時間を1Qから数え直しました`);
+    update();
+  }
+
   function openMenu() {
     const qs = quarterState(events);
+    const lateTeams = ['us', 'opp'].filter((t) => lateFirstLineup(events, t));
     const close = modal({
       title: `vs ${game.opponent || '相手'}`,
       body: h('div', { class: 'menu-list' },
@@ -1083,6 +1128,8 @@ export async function renderRecord(root, params, app) {
             `${quarterLabel(qs.quarter)}のまとめ${aiLabel()}${qs.phase === 'live' ? '（ここまで）' : ''}`)
           : null,
         h('a', { class: 'btn', href: `#/game/${game.id}/summary`, onclick: () => close() }, '集計を見る'),
+        lateTeams.map((t) => h('button', { class: 'btn', type: 'button', onclick: () => { close(); fixLateLineup(t); } },
+          `出場時間を直す（${TEAM_TITLE(t)}：出場メンバーを1Qの最初からにする）`)),
         h('button', { class: 'btn', type: 'button', onclick: () => { close(); openClockRule(); } }, `時計の進め方（いま：${normalizeClockRule(rule()).mode === 'official' ? '正式' : 'ランニング'}）`),
         h('button', { class: 'btn', type: 'button', onclick: () => { close(); openSubModal('us'); } }, courtOf('us') ? '選手交代（自チーム）' : 'コートにいる5人を選ぶ（自チーム）'),
         h('button', { class: 'btn', type: 'button', onclick: () => { close(); openSubModal('opp'); } }, courtOf('opp') ? '選手交代（相手）' : 'コートにいる5人を選ぶ（相手）'),

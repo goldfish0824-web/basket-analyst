@@ -150,3 +150,25 @@ test('相手チームも同じ形で交代・出場時間・+/- を数える（+
   const box = teamBox(events, 'opp', []);
   assert.equal(box.rows.length, 1, '交代・出場メンバーはボックススコアの行にしない（#10 の得点だけ）');
 });
+
+test('途中から記録した最初の出場メンバー：1Q の開始の直前に移して、出場時間を試合の最初から数える', async () => {
+  const { lateFirstLineup } = await import('../js/lineup.js');
+  seq = 0;
+  const events = [
+    ev({ type: 'q_start', clock: 600 }),
+    ev({ type: 'fg', team: 'us', player: '4', made: true, points: 2, x: 7.5, y: 2, zone: 'ゴール下', clock: 300 }),
+    ev({ type: 'q_end', clock: 0 }),
+    ev({ type: 'lineup', team: 'us', players: ['4', '5', '6', '7', '8'] }, 2),
+    ev({ type: 'q_start', clock: 600 }, 2),
+    ev({ type: 'q_end', clock: 0 }, 2),
+  ];
+  assert.equal(Math.round(playingTime(events).seconds['4']), 600, '2Q からしか数えていない');
+  const late = lateFirstLineup(events);
+  assert.equal(late.fromQuarter, 2);
+  assert.deepEqual(late.patch, { seq: 0.5, quarter: 1 });
+  const fixed = events.map((e) => (e === late.lineup ? { ...e, ...late.patch } : e));
+  assert.equal(Math.round(playingTime(fixed).seconds['4']), 1200, '直すと 1Q から');
+  assert.equal(playingTime(fixed).plusMinus['4'], 2);
+  assert.equal(lateFirstLineup(fixed), null, '直したあとは何もしない');
+  assert.equal(lateFirstLineup([]), null);
+});

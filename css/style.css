@@ -549,9 +549,13 @@ body[data-view="record"] { overflow: hidden; overscroll-behavior: none; position
 .sb-name.us { flex-shrink: 0; max-width: none; }
 .sb-name.opp { min-width: 0; }
 
-.tf { display: grid; grid-template-columns: auto auto; grid-template-rows: auto auto; column-gap: 6px; align-items: center; }
-.tf-label { grid-column: 1 / -1; font-size: 10px; color: var(--muted); text-align: center; line-height: 1.3; font-weight: 700; letter-spacing: .08em; }
-.tf-val { font-size: 14px; font-weight: 700; padding: 1px 8px; border-radius: 6px; white-space: nowrap; font-variant-numeric: tabular-nums; background: var(--surface-3); border: 1px solid var(--line); }
+.tf { display: grid; grid-template-columns: auto auto auto; column-gap: 4px; row-gap: 2px; align-items: center; }
+.tf-col { font-size: 10px; color: var(--muted); text-align: center; font-weight: 700; line-height: 1.1; letter-spacing: .04em; }
+.tf-label { font-size: 10px; color: var(--muted); line-height: 1.1; font-weight: 700; letter-spacing: .04em; display: flex; flex-direction: column; white-space: nowrap; }
+.tf-label small { font-size: 9px; font-weight: 700; }
+.tf-val { font-size: 14px; font-weight: 700; padding: 0 7px; border-radius: 6px; white-space: nowrap; font-variant-numeric: tabular-nums; background: var(--surface-3); border: 1px solid var(--line); text-align: center; line-height: 1.35; }
+.tf-val.to { font-size: 13px; }
+.tf-val.used-up { background: var(--crit); border-color: transparent; color: #fff; }
 .tf-val.over { background: var(--crit); border-color: transparent; color: #fff; box-shadow: 0 0 12px rgba(229, 72, 77, .5); }
 /* チームファウル4：あと1つでフリースロー。黄色で目立たせ、最初の数回だけ点滅 */
 .tf-val.four { background: var(--warn); border-color: transparent; color: #111; font-size: 16px; box-shadow: 0 0 0 2px var(--warn), 0 0 16px rgba(250, 178, 25, .7); animation: tf-four 1s ease-in-out 4; }
@@ -1190,10 +1194,12 @@ table.zones th, table.zones td { padding: 6px 8px; font-size: 14px; }
 .insight-line { font-size: 26px; font-weight: 800; line-height: 1.35; margin: 0; letter-spacing: .01em; }
 .insight-evidence { font-family: var(--num); font-size: 15px; color: var(--ink-2); margin: 4px 0 0; font-variant-numeric: tabular-nums; }
 .ai-history { margin-top: 10px; }
-.ai-history summary, .cand-list summary { min-height: var(--tap); display: flex; align-items: center; cursor: pointer; font-weight: 800; color: var(--ink-2); }
+.ai-history summary { min-height: var(--tap); display: flex; align-items: center; cursor: pointer; font-weight: 800; color: var(--ink-2); }
 .history-item { border-top: 1px solid var(--line); padding: 8px 0; }
 .history-item ul { margin: 0; padding-left: 1.2em; }
-.cand-list { margin-top: 10px; border-top: 1px solid var(--line); }
+.cand-list { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); }
+.cand-title { margin: 0 0 2px; font-size: 15px; color: var(--ink); }
+.cand-line { font-size: 15px; }
 /* 対処の例（AIに聞く） */
 .q-col { display: grid; gap: 16px; min-width: 0; }
 .insight-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }

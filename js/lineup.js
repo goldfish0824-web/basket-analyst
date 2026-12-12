@@ -133,3 +133,15 @@ export function addToRoster(roster, number, name = '') {
 export function defaultStarters(roster) {
   return roster.slice(0, COURT_SIZE).map((p) => String(p.number));
 }
+
+/**
+ * 試合の途中から記録した最初の出場メンバー（1Q の開始より後にある、そのチームの最初の lineup）。
+ * 直すときは、その lineup を 1Q の開始の直前（seq）に移す。直すものがなければ null
+ */
+export function lateFirstLineup(events, team = 'us') {
+  const sorted = bySeq(events);
+  const firstStart = sorted.find((e) => e.type === 'q_start');
+  const first = sorted.find((e) => e.team === team && e.type === 'lineup');
+  if (!firstStart || !first || first.seq < firstStart.seq) return null;
+  return { lineup: first, fromQuarter: first.quarter, patch: { seq: firstStart.seq - 0.5, quarter: firstStart.quarter } };
+}
